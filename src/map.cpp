@@ -269,7 +269,8 @@ Map::Map(GPXApplication &app, const MapSettings &map_settings, TelemetrySource *
 	bg_buf_ = NULL;
 	fg_buf_ = NULL;
 
-	mapbuf_ = NULL;
+	mapbuf_orig_ = NULL;
+	mapbuf_resized_ = NULL;
 
 	filename_ = "";
 
@@ -295,8 +296,8 @@ Map::~Map() {
 		delete tile;
 	}
 
-	if (mapbuf_ != NULL)
-		delete mapbuf_;
+	if (mapbuf_orig_ != NULL)
+		delete mapbuf_orig_;
 	if (bg_buf_)
 		delete bg_buf_;
 	if (fg_buf_)
@@ -458,7 +459,6 @@ void Map::init(void) {
 	log_call();
 
 	scale = settings().scale();
-//	zoom_ = settings().zoom();
 
 	// Update track settings
 	Track::setSettings(settings());
@@ -468,9 +468,6 @@ void Map::init(void) {
 
 	if (!isInitialized())
 		return;
-
-//	// Track can change zoom value as zoomfit is enabled
-//	zoom_ = Track::zoom_;
 
 	// lat/lon to tile index
 	vx1_ = floorf((float) pvx1_ / (float) TILESIZE / zoom_);
@@ -750,10 +747,10 @@ void Map::draw(void) {
 	load();
 
 	// Create output image buffer
-	OIIO::ImageBuf buf(mapbuf_->spec());
+	OIIO::ImageBuf buf(mapbuf_orig_->spec());
 
 	// Draw map
-	OIIO::ImageBufAlgo::over(buf, *mapbuf_, buf);
+	OIIO::ImageBufAlgo::over(buf, *mapbuf_orig_, buf);
 
 	// Draw track
 	OIIO::ImageBufAlgo::over(buf, *trackbuf_, buf);
@@ -781,7 +778,7 @@ error:
 
 
 bool Map::load(void) {
-	if (mapbuf_)
+	if (mapbuf_orig_)
 		return true;
 
 	// Update track settings
@@ -813,21 +810,22 @@ bool Map::load(void) {
 	img->read_image(img->current_subimage(), img->current_miplevel(), 0, -1, type, buf.localpixels());
 
 	// Resize map
-	mapbuf_ = new OIIO::ImageBuf(OIIO::ImageSpec(spec.width * zoom, spec.height * zoom, spec.nchannels, type)); //, OIIO::InitializePixels::No);
-	OIIO::ImageBufAlgo::resize(*mapbuf_, buf);
+	mapbuf_orig_ = new OIIO::ImageBuf(OIIO::ImageSpec(spec.width * zoom, spec.height * zoom, spec.nchannels, type)); //, OIIO::InitializePixels::No);
+	OIIO::ImageBufAlgo::resize(*mapbuf_orig_, buf);
 
 	// Background track image over
 	trackbuf_->specmod().x = (pevx1_ - (vx1_ * TILESIZE * zoom_));
 	trackbuf_->specmod().y = (pevy1_ - (vy1_ * TILESIZE * zoom_));
-	OIIO::ImageBufAlgo::over(*mapbuf_, *trackbuf_, *mapbuf_);
+	OIIO::ImageBufAlgo::over(*mapbuf_orig_, *trackbuf_, *mapbuf_orig_);
 
-	return (mapbuf_ != NULL);
+	return (mapbuf_orig_ != NULL);
 }
 
 
 OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 	bool is_move = true;
-	bool is_resize = false;
+
+	bool resize_is_required = false;
 
 	int x, y;
 
@@ -855,7 +853,7 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 
 	int scale = settings().scale();
 
-	cairo_t *cairo;
+	cairo_t *cairo = NULL;
 
 	OIIO::ImageBuf *mapbuf = NULL;
 
@@ -863,20 +861,14 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 	if (this->load() == false)
 		log_warn("Map renderer failure");
 
-//	// Check map & track buffers
-//	if ((mapbuf_ == NULL) || (trackbuf_ == NULL)) {
-//		is_update = false;
-//		return NULL;
-//	}
-
 	// Refresh dynamic info
 	if ((fg_buf_ != NULL) && (data.type() == TelemetryData::TypeUnchanged)) {
 		is_update = false;
 		goto skip;
 	}
 
-	// Check if map has to be resized
-	is_resize = (zoom_adjust_ != TrackSettings::ZoomAdjustNone);
+	// By default
+	resize_is_required = (mapbuf_resized_ == NULL);
 
 	// Telemetry data
 	speed = data.speed(TelemetryData::UnitKmPerHour);
@@ -903,11 +895,11 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 		// Check if speed or elevation change
 		switch (zoom_adjust_) {
 		case MapSettings::ZoomAdjustWithSpeed:
-			is_move |= std::abs((speed - last_speed_) > 0.1);
+			resize_is_required |= std::abs((speed - last_speed_) > 0.1);
 			break;
 
 		case MapSettings::ZoomAdjustWithElevation:
-			is_move |= std::abs((elevation - last_elevation_) > 0.1);
+			resize_is_required |= std::abs((elevation - last_elevation_) > 0.1);
 			break;
 			
 		case MapSettings::ZoomAdjustNone:
@@ -916,7 +908,7 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 			break;
 		}
 
-		if (!is_move) {
+		if (!is_move && !resize_is_required) {
 			if (settings().follow() != TrackSettings::FollowHeading) {
 				is_update = false;
 				goto skip;
@@ -945,26 +937,30 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 	height_available = height - padding_vertical;
 
 	// Compute zoom modifier (in function of speed or elevation)
-	switch (zoom_adjust_) {
-	case MapSettings::ZoomAdjustWithSpeed:
-		modifier = (zoom_min_ - zoom_max_) / std::abs(speed_max_ - speed_min_) * (speed - speed_min_) + zoom_max_;
-		modifier /= zoom_min_;
+	if (resize_is_required) {
+		switch (zoom_adjust_) {
+		case MapSettings::ZoomAdjustWithSpeed:
+			modifier = (zoom_min_ - zoom_max_) / std::abs(speed_max_ - speed_min_) * (speed - speed_min_) + zoom_max_;
+			modifier /= zoom_min_;
 
-		modifier = std::clamp(modifier, 1.0, zoom_max_ / zoom_min_);
-		break;
+			modifier = std::clamp(modifier, 1.0, zoom_max_ / zoom_min_);
+			break;
 
-	case MapSettings::ZoomAdjustWithElevation:
-		modifier = (zoom_min_ - zoom_max_) / std::abs(elevation_max_ - elevation_min_) * (elevation - elevation_min_) + zoom_max_;
-		modifier /= zoom_min_;
+		case MapSettings::ZoomAdjustWithElevation:
+			modifier = (zoom_min_ - zoom_max_) / std::abs(elevation_max_ - elevation_min_) * (elevation - elevation_min_) + zoom_max_;
+			modifier /= zoom_min_;
 
-		modifier = std::clamp(modifier, 1.0, zoom_max_ / zoom_min_);
-		break;
-		
-	case MapSettings::ZoomAdjustNone:
-	case MapSettings::ZoomAdjustUnknown:
-	default:
-		break;
+			modifier = std::clamp(modifier, 1.0, zoom_max_ / zoom_min_);
+			break;
+			
+		case MapSettings::ZoomAdjustNone:
+		case MapSettings::ZoomAdjustUnknown:
+		default:
+			break;
+		}
 	}
+	else
+		modifier = last_modifier_;
 
 	// Compute map offset position
 	switch (settings().view()) {
@@ -1057,32 +1053,35 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 	// Release
 	this->destroyCairoContext(cairo);
 
-	if (mapbuf_ != NULL) {
+	if (mapbuf_orig_ != NULL) {
 		// Update path progress
 		if (is_move) {
-			mapbuf_->specmod().x = -(pevx1_ - (vx1_ * TILESIZE * zoom_));
-			mapbuf_->specmod().y = -(pevy1_ - (vy1_ * TILESIZE * zoom_));
-			path(*mapbuf_, data, zoom_);
+			mapbuf_orig_->specmod().x = -(pevx1_ - (vx1_ * TILESIZE * zoom_));
+			mapbuf_orig_->specmod().y = -(pevy1_ - (vy1_ * TILESIZE * zoom_));
+			path(*mapbuf_orig_, data, zoom_);
 		}
 
 		// Restore spec
-		mapbuf_->specmod().x = 0;
-		mapbuf_->specmod().y = 0;
+		mapbuf_orig_->specmod().x = 0;
+		mapbuf_orig_->specmod().y = 0;
 
-		if (is_resize) {
+		if (resize_is_required) {
 			// Resize map in function of modifier
-			const OIIO::ImageSpec& spec = mapbuf_->spec();
+			const OIIO::ImageSpec& spec = mapbuf_orig_->spec();
 			VideoParams::Format img_fmt = OIIOUtils::getFormatFromOIIOBaseType((OIIO::TypeDesc::BASETYPE) spec.format.basetype);
 			OIIO::TypeDesc::BASETYPE type = OIIOUtils::getOIIOBaseTypeFromFormat(img_fmt);
 
+			// Destroy
+			if (mapbuf_resized_ != NULL)
+				delete mapbuf_resized_;
+
 			// Resize viewport
-			mapbuf = new OIIO::ImageBuf(OIIO::ImageSpec(spec.width * modifier, spec.height * modifier, spec.nchannels, type)); //, OIIO::InitializePixels::No);
-			OIIO::ImageBufAlgo::resize(*mapbuf, *mapbuf_);
+			mapbuf_resized_ = new OIIO::ImageBuf(OIIO::ImageSpec(spec.width * modifier, spec.height * modifier, spec.nchannels, type)); //, OIIO::InitializePixels::No);
+			OIIO::ImageBufAlgo::resize(*mapbuf_resized_, *mapbuf_orig_);
 		}
-		else {
-			// Don't resize image buffer
-			mapbuf = mapbuf_;
-		}
+
+		// Use resized map
+		mapbuf = mapbuf_resized_;
 
 		// Map & track image over
 		mapbuf->specmod().x = x + offsetX - ((pevx1_ - (vx1_ * TILESIZE * zoom_)) * modifier);
@@ -1106,12 +1105,10 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 			else 
 				icon(*fg_buf_, *icon_position_buf_, x + offsetX + (posX * modifier), y + offsetY + (posY * modifier), OIIO::ROI(x, x + width, y, y + height));
 		}
-
-		if (is_resize) {
-			// Destroy image buffer
-			delete mapbuf;
-		}
 	}
+
+	// Save modifier
+	last_modifier_ = modifier;
 
 	// Save last position
 	last_posX_ = posX;
@@ -1149,12 +1146,16 @@ void Map::clear(void) {
 	if (fg_buf_)
 		delete fg_buf_;
 
-	if (mapbuf_)
-		delete mapbuf_;
+	if (mapbuf_orig_)
+		delete mapbuf_orig_;
+
+	if (mapbuf_resized_)
+		delete mapbuf_resized_;
 
 	bg_buf_ = NULL;
 	fg_buf_ = NULL;
-	mapbuf_ = NULL;
+	mapbuf_orig_ = NULL;
+	mapbuf_resized_ = NULL;
 }
 
 

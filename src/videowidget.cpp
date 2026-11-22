@@ -34,7 +34,7 @@ VideoWidget::Theme::Theme() {
 	setBorderColor(0.0, 0.0, 0.0, 1.0);
 	setBackgroundColor(0.0, 0.0, 0.0, 0.8);
 
-	setRoundCorner(0);
+	setRoundCorner(0.0);
 
 	setIcon(VideoWidget::Theme::IconDefault);
 	setIconSize(100.0);

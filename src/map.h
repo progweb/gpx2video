@@ -156,7 +156,8 @@ private:
 
 	EVCurl *evcurl_;
 
-	OIIO::ImageBuf *mapbuf_;
+	OIIO::ImageBuf *mapbuf_orig_;
+	OIIO::ImageBuf *mapbuf_resized_;
 
 	// Map filename to tmp save
 	std::string filename_;

@@ -144,6 +144,8 @@ protected:
 
 	int last_posX_, last_posY_;
 
+	double last_modifier_;
+
 	double last_speed_;
 	double last_elevation_;
 

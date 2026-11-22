@@ -1336,7 +1336,7 @@ OIIO::ImageBuf * Track::render(const TelemetryData &data, bool &is_update) {
 
 	int scale = settings().scale();
 
-	cairo_t *cairo;
+	cairo_t *cairo = NULL;
 
 	// Load track
 	if (this->load() == false)

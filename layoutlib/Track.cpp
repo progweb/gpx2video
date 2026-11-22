@@ -164,6 +164,8 @@ namespace layout
 	_padding_top.setValue("-1");
 	_padding_bottom.setValue("-1");
 
+	_round_corner.setValue("0.0");
+
 	_view.setValue("zoomfit");
 
 	_zoom_adjust.setValue("none");
