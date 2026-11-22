@@ -80,15 +80,24 @@ make build-gpx2video
 Or for specific debian version:
 
 ```bash
+# Build docker images
+make docker-debian-bookworm
+make docker-debian-trixie
+
+# Build docker & gpx2video
 make debian-bookworm
-# or
 make debian-trixie
+
+# To rebuild the application
+make build-debian-bookworm
+make build-debian-trixie
 ```
 
 Copy video files to data folder then you can start docker and try it out
 
 ```bash
-make run VIDEO_DIR=~/Videos
+make run-debian-bookworm VIDEO_DIR=~/Videos
+make run-debian-trixie VIDEO_DIR=~/Videos
 
 # run gpx2video
 ./gpx2video -v -m /data/SOME_VID.mp4 -g /data/SOME_GPX.gpx -l /data/layout.xml -o /data/output.mp4
@@ -101,16 +110,16 @@ Supported: ubuntu-noble (24.04), ubuntu-resolute (26.04)
 If you prefer build & run for ubuntu, first create docker image, then build the application.
 
 ```bash
+# Build docker images
+make docker-ubuntu-noble
+make docker-ubuntu-resolute
+
+# Build docker & gpx2video
 make ubuntu-noble
-# or
 make ubuntu-resolute
-```
 
-To rebuild the application
-
-```bash
+# To rebuild the application
 make build-ubuntu-noble
-# or
 make build-ubuntu-resolute
 ```
 
@@ -118,7 +127,6 @@ To execute the application
 
 ```bash
 make run-ubuntu-noble VIDEO_DIR=~/Videos
-# or
 make run-ubuntu-resolute VIDEO_DIR=~/Videos
 
 # run gpx2video

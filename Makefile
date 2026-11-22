@@ -54,6 +54,13 @@ ubuntu-noble: config-ubuntu-noble build-docker build-gpx2video
 ubuntu-resolute: config-ubuntu-resolute build-docker build-gpx2video
 
 
+# Docker
+docker-debian-bookworm: config-debian-bookworm build-docker
+docker-debian-trixie: config-debian-trixie build-docker
+docker-ubuntu-noble: config-ubuntu-noble build-docker
+docker-ubuntu-resolute: config-ubuntu-resolute build-docker
+
+
 # Build
 build-debian-bookworm: config-debian-bookworm build-gpx2video
 build-debian-trixie: config-debian-trixie build-gpx2video
