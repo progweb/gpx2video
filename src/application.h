@@ -72,6 +72,7 @@ public:
 			: app_(app) 
 			, name_(name) {
 			is_running_ = false;
+			is_suspended_ = false;
 		}
 
 		virtual ~Task() {
@@ -85,6 +86,10 @@ public:
 			return is_running_;
 		}
 
+		const bool& is_suspended(void) const {
+			return is_suspended_;
+		}
+
 		virtual bool start(void);
 		virtual bool run(void) = 0;
 		virtual bool stop(void);
@@ -95,12 +100,16 @@ public:
 		void finish(void);
 		void reset(void);
 
+		void restore(void);
+		void suspend(void);
+
 	private:
 		GPXApplication &app_;
 
 		std::string name_;
 
 		bool is_running_;
+		bool is_suspended_;
 	};
 
 	enum Command {

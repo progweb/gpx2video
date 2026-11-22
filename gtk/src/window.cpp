@@ -1017,6 +1017,9 @@ void GPX2VideoApplicationWindow::on_timesync_changed(void) {
 	renderer_->update_telemetry_settings();
 	renderer_->reset_timestamp();
 
+	// Restore rendering
+	renderer_->restore();
+
 	// Video refresh
 	video_area_->refresh();
 }
@@ -1036,6 +1039,9 @@ void GPX2VideoApplicationWindow::on_timesync_requested(void) {
 	GPX2VideoTimeSync *timesync = NULL;
 
 	log_info("Start video timesync task");
+
+	// Suspend rendering
+	renderer_->suspend();
 
 	// Create timesync task
 	timesync = GPX2VideoTimeSync::create(*this, media_);

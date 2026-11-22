@@ -190,7 +190,8 @@ void GPX2VideoRenderer::compute_telemetry_rate(void) {
 void GPX2VideoRenderer::update_telemetry_settings(void) {
 	log_call();
 
-	telemetrySettings().copy(source_->settings());
+	if (source_)
+		telemetrySettings().copy(source_->settings());
 
 	computeTelemetryRange();
 

@@ -84,6 +84,20 @@ void GPXApplication::Task::reset(void) {
 }
 
 
+void GPXApplication::Task::restore(void) {
+//	printf("Task '%s' restore\n", name().c_str());
+
+	is_suspended_ = false;
+}
+
+
+void GPXApplication::Task::suspend(void) {
+//	printf("Task '%s' suspend\n", name().c_str());
+
+	is_suspended_ = true;
+}
+
+
 GPXApplication::GPXApplication(struct event_base *evbase) 
 	: evbase_(evbase) { 
 	log_call();
@@ -91,6 +105,8 @@ GPXApplication::GPXApplication(struct event_base *evbase)
 //	setLogLevel(AV_LOG_INFO);
 	setLogLevel(0);
 	setProgressInfo(false);
+
+	setCommand(GPXApplication::CommandNull);
 
 	init();
 }
@@ -274,6 +290,8 @@ void GPXApplication::run(enum Task::Action action) {
 	switch (action) {
 	case Task::ActionStart:
 		task = tasks_.front();
+		if (task->is_suspended())
+			goto abort;
 		if (task->start() == true)
 			perform(Task::ActionPerform);
 		else
@@ -306,6 +324,7 @@ void GPXApplication::run(enum Task::Action action) {
 		break;
 	}
 
+abort:
 	return;
 
 done:
