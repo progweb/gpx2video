@@ -895,11 +895,11 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 		// Check if speed or elevation change
 		switch (zoom_adjust_) {
 		case MapSettings::ZoomAdjustWithSpeed:
-			resize_is_required |= std::abs((speed - last_speed_) > 0.1);
+			resize_is_required |= std::abs((speed - last_speed_) > 1);
 			break;
 
 		case MapSettings::ZoomAdjustWithElevation:
-			resize_is_required |= std::abs((elevation - last_elevation_) > 0.1);
+			resize_is_required |= std::abs((elevation - last_elevation_) > 1);
 			break;
 			
 		case MapSettings::ZoomAdjustNone:
@@ -958,6 +958,10 @@ OIIO::ImageBuf * Map::render(const TelemetryData &data, bool &is_update) {
 		default:
 			break;
 		}
+
+		// Resize map only on zoom change
+		if ((modifier == last_modifier_) && (mapbuf_resized_ != NULL))
+			resize_is_required = false;
 	}
 	else
 		modifier = last_modifier_;
