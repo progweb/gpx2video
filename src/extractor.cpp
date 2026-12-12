@@ -395,11 +395,12 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 
 	size_t n;
 	size_t len;
+	size_t slen;
 
 	int remain;
 
 	uint32_t key;
-	char string[128];
+	char string[128] = { 0 };
 
 	std::vector<std::string> titles;
 	std::vector<uint32_t> scales;
@@ -445,7 +446,7 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 			return std::string("");
 	};
 
-	for (n=0; n<size; n=n+sizeof(data->header)) {
+	for (n=0; n+sizeof(data->header)<=size; n=n+sizeof(data->header)) {
 		data = (struct gpmd_data *) (buffer + n);
 
 		data->header.count = bswap_16(data->header.count);
@@ -453,6 +454,11 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 		inputtypesize = 4;
 		len = data->header.count * data->header.size;
 
+		// The entry's length must lie inside the packet
+		if (len > size - n - sizeof(data->header))
+			break;
+
+		// Read GPMF key
 		key = MAKEKEY(data->header);
 
 		if (key == STR2FOURCC("STRM")) {
@@ -511,12 +517,17 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 			break;
 
 		case Extractor::GPMF_TYPE_STRING_ASCII: // 0x63
+			slen = data->header.size / inputtypesize;
+
+			if (slen > sizeof(string) - 1)
+				slen = sizeof(string) - 1;
+
 			inputtypesize = 1;
 			for (i=0, k=0; i<data->header.count; i++) {
 				const char *token = &(data->value.string[k]);
 
-				memcpy(string, token, data->header.size / inputtypesize);
-				string[data->header.size / inputtypesize] = '\0';
+				memcpy(string, token, slen);
+				string[slen] = '\0';
 
 				if (dumpvalue)
 					out << "  value[" << i << "]: " << string << std::endl;
@@ -625,6 +636,10 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 		case Extractor::GPMF_TYPE_UTC_DATE_TIME: { // 0x55 16 bytes
 				char *bytes = data->value.string;
 
+				// 16 bytes of ASCII are read below
+				if (len < 16)
+					break;
+
 				// 2020-12-13T09:56:27.000000Z
 				// buffer contains: 201213085548.215
 				// so format to : YY:MM:DD HH:MM:SS.mmmZ
@@ -658,7 +673,7 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 			break;
 
 		case STR2FOURCC("GPSF"):
-			if ((data->header.type == 'L') && data->header.count) {
+			if ((data->header.type == 'L') && data->header.count && (len >= sizeof(uint32_t))) {
 				gpmd.fix = data->value.u32[0];
 			}
 			break;
@@ -675,9 +690,11 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 				//   AGC audio level[rms_level ,peak_level]
 				char sep;
 
-				std::string title(&(data->value.string[0]));
+				std::string title(data->value.string, strnlen(data->value.string, len));
 
-				if (title.back() == ']')
+				if (title.empty())
+					sep = 0;
+				else if (title.back() == ']')
 					sep = '[';
 				else if (title.back() == ')')
 					sep = '(';
@@ -714,6 +731,9 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 
 		case STR2FOURCC("SCAL"):
 			for (i=0, k=0; i<data->header.count; i++) {
+				if ((size_t) (k + 1) * sizeof(uint32_t) > len)
+					break;
+
 				const uint32_t value = data->value.u32[k];
 
 				scales.push_back(value);
@@ -724,11 +744,16 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 		
 		case STR2FOURCC("UNIT"):
 		case STR2FOURCC("SIUN"):
+			slen = data->header.size / inputtypesize;
+
+			if (slen > sizeof(string) - 1)
+				slen = sizeof(string) - 1;
+
 			for (i=0, k=0; i<data->header.count; i++) {
 				const char *token = &(data->value.string[k]);
 
-				memcpy(string, token, data->header.size / inputtypesize);
-				string[data->header.size / inputtypesize] = '\0';
+				memcpy(string, token, slen);
+				string[slen] = '\0';
 
 				units.push_back(string);
 
@@ -737,15 +762,17 @@ void Extractor::parse(Extractor::GPMD &gpmd, uint8_t *buffer, size_t size, std::
 			break;
 
 		case STR2FOURCC("GPS5"):
-			for (i=0; i<data->header.count; i++) {
-				// GPS point freq: 18 Hz
-				// 1st point match on the GPSU value
-				gpmd.lat = (double) data->value.s32[i] / (double) scale(0);
-				gpmd.lon = (double) data->value.s32[i+1] / (double) scale(1);
-				gpmd.ele = (double) data->value.s32[i+2] / (double) scale(2);
+			if (len >= 3 * sizeof(int32_t)) {
+				for (i=0; i<data->header.count; i++) {
+					// GPS point freq: 18 Hz
+					// 1st point match on the GPSU value
+					gpmd.lat = (double) data->value.s32[i] / (double) scale(0);
+					gpmd.lon = (double) data->value.s32[i+1] / (double) scale(1);
+					gpmd.ele = (double) data->value.s32[i+2] / (double) scale(2);
 
-				// Process only the fist point
-				break;
+					// Process only the fist point
+					break;
+				}
 			}
 
 		default:

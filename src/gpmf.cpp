@@ -211,11 +211,12 @@ bool GPMFDecoder::parseData(GPMFData &gpmd, uint8_t *buffer, size_t size) {
 
 	size_t n;
 	size_t len;
+	size_t slen;
 
 	int remain;
 
 	uint32_t key;
-	char string[128];
+	char string[128] = { 0 };
 
 	uint32_t scal[5] = { 1, 1, 1, 1, 1 };
 
@@ -224,7 +225,7 @@ bool GPMFDecoder::parseData(GPMFData &gpmd, uint8_t *buffer, size_t size) {
 #define MAKEKEY(label)		((uint32_t *) &label)[0]
 #define STR2FOURCC(s)		((s[0]<<0)|(s[1]<<8)|(s[2]<<16)|(s[3]<<24))
 
-	for (n=0; n<size; n=n+sizeof(data->header)) {
+	for (n=0; n+sizeof(data->header)<=size; n=n+sizeof(data->header)) {
 		data = (struct gpmd_data *) (buffer + n);
 
 		data->header.count = bswap_16(data->header.count);
@@ -232,6 +233,11 @@ bool GPMFDecoder::parseData(GPMFData &gpmd, uint8_t *buffer, size_t size) {
 		inputtypesize = 4;
 		len = data->header.count * data->header.size;
 
+		// The entry's length must lie inside the packet
+		if (len > size - n - sizeof(data->header))
+			break;
+
+		// Read GPMF key
 		key = MAKEKEY(data->header);
 
 		if (key == STR2FOURCC("STRM"))
@@ -243,12 +249,17 @@ bool GPMFDecoder::parseData(GPMFData &gpmd, uint8_t *buffer, size_t size) {
 			break;
 
 		case GPMFDecoder::GPMF_TYPE_STRING_ASCII: // 0x63
+			slen = data->header.size / inputtypesize;
+
+			if (slen > sizeof(string) - 1)
+				slen = sizeof(string) - 1;
+
 			inputtypesize = 1;
 			for (i=0, k=0; i<data->header.count; i++) {
 				const char *token = &(data->value.string[k]);
 
-				memcpy(string, token, data->header.size / inputtypesize);
-				string[data->header.size / inputtypesize] = '\0';
+				memcpy(string, token, slen);
+				string[slen] = '\0';
 
 				k += data->header.size / inputtypesize;
 			}
@@ -327,6 +338,10 @@ bool GPMFDecoder::parseData(GPMFData &gpmd, uint8_t *buffer, size_t size) {
 		case GPMFDecoder::GPMF_TYPE_UTC_DATE_TIME: { // 0x55 16 bytes
 				char *bytes = data->value.string;
 
+				// 16 bytes of ASCII are read below
+				if (len < 16)
+					break;
+
 				// 2020-12-13T09:56:27.000000Z
 				// buffer contains: 201213085548.215
 				// so format to : YY:MM:DD HH:MM:SS.mmmZ
@@ -353,12 +368,12 @@ bool GPMFDecoder::parseData(GPMFData &gpmd, uint8_t *buffer, size_t size) {
 			gpmd.device_name = string;
 		}
 		else if (key == STR2FOURCC("STMP")) {
-			if ((data->header.type == 'J') && data->header.count) {
+			if ((data->header.type == 'J') && data->header.count && (len >= sizeof(uint64_t))) {
 				gpmd.timestamp = data->value.u64[0];
 			}
 		}
 		else if (key == STR2FOURCC("GPSF")) {
-			if ((data->header.type == 'L') && data->header.count) {
+			if ((data->header.type == 'L') && data->header.count && (len >= sizeof(uint32_t))) {
 				gpmd.fix = data->value.u32[0];
 			}
 		}
@@ -367,13 +382,13 @@ bool GPMFDecoder::parseData(GPMFData &gpmd, uint8_t *buffer, size_t size) {
 		}
 		else if (key == STR2FOURCC("SCAL")) {
 			for (i=0, k=0; i<data->header.count; i++) {
-				if (k < (int) sizeof(scal))
+				if ((k < (int) (sizeof(scal) / sizeof(scal[0]))) && ((size_t) (k + 1) * sizeof(uint32_t) <= len))
 					scal[k] = data->value.u32[k];
 
 				k += data->header.size / inputtypesize;
 			}
 		}
-		else if (key == STR2FOURCC("GPS5")) {
+		else if ((key == STR2FOURCC("GPS5")) && (len >= 3 * sizeof(int32_t))) {
 			for (i=0, k=0; i<data->header.count; i++) {
 				// GPS point freq: 18 Hz
 				// 1st point match on the GPSU value

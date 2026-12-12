@@ -144,6 +144,9 @@ Encoder::Encoder(const EncoderSettings &settings) :
 	video_codec_(NULL),
 	audio_stream_(NULL),
 	audio_codec_(NULL),
+	sws_ctx_(NULL),
+	alpha_sws_ctx_(NULL),
+	noalpha_sws_ctx_(NULL),
 	hw_device_ctx_(NULL) {
 	log_call();
 }
