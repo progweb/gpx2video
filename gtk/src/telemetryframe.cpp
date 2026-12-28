@@ -1140,8 +1140,8 @@ void GPX2VideoTelemetryFrame::on_telemetry_spin_changed(Gtk::SpinButton *button,
 	// Set value
 	set(value);
 
-	// Compute
-	source_->loadData(true);
+//	// Compute
+//	source_->loadData(true);
 
 	// Telemetry compute reset
 	dispatcher_.emit();
@@ -1157,8 +1157,8 @@ void GPX2VideoTelemetryFrame::on_telemetry_combobox_changed(Gtk::ComboBox *combo
 	// Set combobox
 	set(combobox->get_active());
 
-	// Compute
-	source_->loadData(true);
+//	// Compute
+//	source_->loadData(true);
 
 	// Telemetry compute reset
 	dispatcher_.emit();
@@ -1178,8 +1178,8 @@ void GPX2VideoTelemetryFrame::on_telemetry_checkbutton_toggled(Gtk::CheckButton 
 	// Set active
 	set(active);
 
-	// Compute
-	source_->loadData(true);
+//	// Compute
+//	source_->loadData(true);
 
 	// Telemetry compute reset
 	dispatcher_.emit();

@@ -27,7 +27,7 @@ public:
 	void set_layout_size(int width, int heigth);
 
 	void compute_telemetry_rate(void);
-	void update_telemetry_settings(void);
+	void update_telemetry_settings(bool verbose=false);
 
 	const uint64_t& time(void) const;
 	void set_timestamp(uint64_t timestamp);
@@ -85,6 +85,8 @@ protected:
 	bool init(MediaContainer *container);
 	void restart(void);
 
+	void refresh_i(GPX2VideoWidget *widget=NULL, bool schedule=false);
+
 	uint64_t get_system_clock() {
 		using namespace std::chrono;
 		return duration_cast<microseconds>(system_clock::now().time_since_epoch()).count();
@@ -100,6 +102,8 @@ private:
 	uint64_t player_timestamp_;
 
 	TelemetryData data_;
+
+	mutable std::mutex mutex_;
 
 	Glib::Dispatcher dispatcher_;
 	type_signal_widget_appened signal_widget_appened_;

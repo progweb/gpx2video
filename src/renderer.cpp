@@ -1003,7 +1003,7 @@ void Renderer::drop(void) {
 }
 
 
-void Renderer::computeTelemetryRange(void) {
+void Renderer::computeTelemetryRange(bool verbose) {
 	log_call();
 
 	uint64_t ts;
@@ -1017,7 +1017,7 @@ void Renderer::computeTelemetryRange(void) {
 
 	if (source_) {
 		source_->settings().setViewRange(ts, ts + duration);
-		source_->loadData(false);
+		source_->loadData(verbose);
 	}
 }
 

@@ -147,7 +147,7 @@ public:
 		return layout_height_;
 	}
 
-	void computeTelemetryRange(void);
+	void computeTelemetryRange(bool verbose=false);
 
 	void append(VideoWidget *widget);
 	void remove(VideoWidget *widget);

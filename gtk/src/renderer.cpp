@@ -12,6 +12,7 @@
 GPX2VideoRenderer::GPX2VideoRenderer(GPXApplication &app, 
 		RendererSettings &renderer_settings, TelemetrySettings &telemetry_settings)
 	: Renderer(app, renderer_settings, telemetry_settings) 
+	, mutex_()
 	, dispatcher_() {
 	log_call();
 
@@ -187,13 +188,20 @@ void GPX2VideoRenderer::compute_telemetry_rate(void) {
 }
 
 
-void GPX2VideoRenderer::update_telemetry_settings(void) {
+/**
+ * Update telemetry settings & reload telemetry data
+ *
+ * Called from GTK main thread
+ */
+void GPX2VideoRenderer::update_telemetry_settings(bool verbose) {
 	log_call();
+
+	std::lock_guard<std::mutex> lock(mutex_);
 
 	if (source_)
 		telemetrySettings().copy(source_->settings());
 
-	computeTelemetryRange();
+	computeTelemetryRange(verbose);
 
 	compute_telemetry_rate();
 }
@@ -243,7 +251,7 @@ void GPX2VideoRenderer::reset_timestamp(void) {
 		set_timestamp(0);
 
 	// Schedule each widget & request buffering
-	refresh(NULL, true);
+	refresh_i(NULL, true);
 }
 
 
@@ -299,7 +307,7 @@ void GPX2VideoRenderer::append(VideoWidget::Widget type) {
 	signal_widget_appened_.emit(item);
 
 	// Force widget drawing
-	refresh();
+	refresh_i();
 }
 
 
@@ -317,7 +325,7 @@ void GPX2VideoRenderer::remove(GPX2VideoWidget *widget) {
 
 	// Refresh
 	compute();
-	refresh();
+	refresh_i();
 }
 
 	
@@ -329,7 +337,7 @@ void GPX2VideoRenderer::apply_default_settings(void) {
 		set_default_settings(item);
 
 	// Refresh
-	refresh();
+	refresh_i();
 }
 
 
@@ -416,14 +424,21 @@ void GPX2VideoRenderer::seek(double pos) {
 	}
 
 	// Request buffering
-	refresh();
+	refresh_i();
 }
 
 
+/**
+ * Load & create each widget item
+ *
+ * Called from the GTK main thread.
+ */
 void GPX2VideoRenderer::load(void) {
 	log_call();
 
 	std::string s;
+
+	std::lock_guard<std::mutex> lock(mutex_);
 
 	// Load layout & widget initialization
 	Renderer::load();
@@ -458,6 +473,11 @@ void GPX2VideoRenderer::reset(void) {
 }
 
 
+/**
+ * Draw each widget texture
+ *
+ * Called from core application thread (cf. run)
+ */
 void GPX2VideoRenderer::draw(void) {
 	log_call();
 
@@ -476,10 +496,16 @@ void GPX2VideoRenderer::draw(void) {
 
 			TelemetrySource::Data type = TelemetrySource::DataUnknown;
 
+			if (!is_running()) {
+				log_info("Widget draw aborted due to settings change.");
+				break;
+			}
+
 			if (!item->widget()->visible())
 				continue;
 
-			while (loop && !item->full() && (type != TelemetrySource::DataEof) && (max-- > 0)) {
+			while (loop && is_running()
+					&& !item->full() && (type != TelemetrySource::DataEof) && (max-- > 0)) {
 				TelemetryData data = item->data();
 
 				if (!item->ready() || (data.type() == TelemetryData::TypeUnknown)) {
@@ -521,6 +547,11 @@ void GPX2VideoRenderer::draw(void) {
 		data.setDatetime(timestamp_);
 
 		for (GPX2VideoWidget *item : widgets_) {
+			if (!is_running()) {
+				log_info("Widget draw aborted due to settings change.");
+				break;
+			}
+
 			if (!item->widget()->visible())
 				continue;
 
@@ -530,6 +561,11 @@ void GPX2VideoRenderer::draw(void) {
 }
 
 
+/**
+ * Clear all widgets or a widget in particular.
+ *
+ * Called from the GTK main thread
+ */
 void GPX2VideoRenderer::clear(GPX2VideoWidget *widget) {
 	log_call();
 
@@ -553,16 +589,31 @@ void GPX2VideoRenderer::compute(void) {
 }
 
 
+/**
+ * Clear & redraw each widget item.
+ *
+ * Called from GTK main thread
+ */
 void GPX2VideoRenderer::refresh(GPX2VideoWidget *widget, bool schedule) {
+	log_call();
+
+	std::lock_guard<std::mutex> lock(mutex_);
+
+	refresh_i(widget, schedule);
+}
+
+
+void GPX2VideoRenderer::refresh_i(GPX2VideoWidget *widget, bool schedule) {
 	log_call();
 
 	// Widget drawing...
 	is_ready_ = false;
 
+	// Reset
+	Task::reset();
+
 	// Widget settings has changed & need to be scheduled
 	if (schedule) {
-		Task::reset();
-
 		if (widget == NULL) {
 			for (GPX2VideoWidget *item : widgets_) {
 				if (!item->widget()->visible())
@@ -595,6 +646,11 @@ void GPX2VideoRenderer::stats(void) {
 }
 
 
+/**
+ * Create GL buffers for each widget item.
+ *
+ * Called from GTK main thread
+ */
 void GPX2VideoRenderer::init_buffers(void) {
 	log_call();
 
@@ -603,12 +659,12 @@ void GPX2VideoRenderer::init_buffers(void) {
 		item->init_buffers();
 
 	// Force widget drawing
-	refresh();
+	refresh_i();
 }
 
 
 /**
- * Load OpenGL texture
+ * Load OpenGL texture for each widget item.
  *
  * Called from GTK main thread
  */
@@ -634,7 +690,7 @@ void GPX2VideoRenderer::load_texture(void) {
 
 
 /**
- * Render OpenGL texture
+ * Render OpenGL texture for each widget item.
  *
  * Called from GTK main thread in OpenGL context
  */
@@ -651,7 +707,8 @@ void GPX2VideoRenderer::render(GPX2VideoShader *shader) {
 
 
 /**
- * Called from video player.
+ * Called from GTK main thread (cf. video player).
+ *
  * timestamp is the progress time in the video stream (in ms)
  */
 void GPX2VideoRenderer::update(uint64_t timestamp) {
@@ -671,8 +728,13 @@ void GPX2VideoRenderer::update(uint64_t timestamp) {
 }
 
 
+/**
+ * Called from core application thread.
+ */
 bool GPX2VideoRenderer::run(void) {
 	log_call();
+
+	std::lock_guard<std::mutex> lock(mutex_);
 
 	// Seek
 	if (seek_req_) {

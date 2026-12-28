@@ -95,6 +95,7 @@ public:
 		virtual bool stop(void);
 
 		void go(void);
+		void abort(void);
 		void schedule(void);
 		void complete(void);
 		void finish(void);
